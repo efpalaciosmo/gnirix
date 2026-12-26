@@ -52,10 +52,15 @@
       # Peripherals: Steam controllers, Logitech receivers, OpenRGB (needs
       # I2C), gaming mice (libratbag) and U2F security keys.
       hardware.steam-hardware.enable = true;
-      hardware.logitech.wireless.enable = true;
       hardware.i2c.enable = true;
       services.ratbagd.enable = true;
       services.udev.packages = [
+        # Logitech Unifying/Bolt rules taken straight from Solaar's source, so
+        # the rules do not depend on Solaar's Python build succeeding.
+        (pkgs.runCommand "logitech-udev-rules" { } ''
+          install -Dm444 -t $out/lib/udev/rules.d \
+            ${pkgs.solaar.src}/rules.d-uinput/42-logitech-unify-permissions.rules
+        '')
         pkgs.openrgb
         pkgs.libu2f-host
         pkgs.yubikey-personalization
