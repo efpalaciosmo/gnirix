@@ -3,8 +3,8 @@
 NixOS configuration for a general-purpose x86_64 desktop:
 
 - **Desktop:** GNOME and Niri, both selectable from GDM.
-- **Kernel:** the latest mainline kernel from NixOS with the `scx_lavd`
-  sched_ext scheduler, plus a fallback boot entry with the long-term kernel.
+- **Kernel:** CachyOS built for x86-64-v3 with the `scx_lavd` sched_ext
+  scheduler, plus a fallback boot entry with the stock NixOS kernel.
 - **Boot:** Secure Boot with your own keys (lanzaboote), LUKS2 full-disk
   encryption with optional TPM2 unlock, declarative partitioning (disko).
 - **Dotfiles:** the `home` branch of
@@ -29,7 +29,7 @@ modules/hosts.nix            nixosConfigurations.<hostName>
 modules/checks.nix           formatter, VM test, full system build
 modules/nixos/boot.nix       Secure Boot (lanzaboote)
 modules/nixos/disko.nix      GPT, ESP, LUKS2, Btrfs subvolumes
-modules/nixos/kernel.nix     latest kernel, scx_lavd, LTS fallback kernel
+modules/nixos/kernel.nix     CachyOS v3 kernel, scx_lavd, fallback kernel
 modules/nixos/hardware.nix   kernel modules, firmware, udev rules
 modules/nixos/v3.nix         opt-in x86-64-v3 builds of single packages
 modules/nixos/nix.nix        Nix settings, nh, automatic upgrades
@@ -47,13 +47,18 @@ Adding a feature means adding a file; nothing needs to be imported by hand.
 
 | What | Source |
 | --- | --- |
-| The system, both kernels and their modules, lanzaboote | cache.nixos.org (official NixOS Hydra) |
-| luciole, small generated files (udev rules, dotfiles links) | built on the machine in seconds |
+| Everything except the items below | cache.nixos.org (official NixOS Hydra) |
+| CachyOS kernel and its modules | built from source, by this machine or by CI |
 | Packages added to `modules/nixos/v3.nix` | built from nixpkgs sources with `gcc.arch = x86-64-v3` |
+| Fallback kernel | cache.nixos.org |
 
-Nothing comes from a third-party binary cache. Installing or updating is
-mostly downloading; the only long local builds are the opt-in x86-64-v3
-packages in `modules/nixos/v3.nix`.
+The CachyOS kernel derivation comes from
+[xddxdd/nix-cachyos-kernel](https://github.com/xddxdd/nix-cachyos-kernel),
+maintained by one person, which tracks CachyOS releases automatically. Its
+author also offers a binary cache, but this configuration does not trust it:
+the kernel is built with this flake's nixpkgs, from the pinned source. To
+avoid building it on the machine, let CI push to your own Cachix cache and
+add it to `settings.extraCaches` ([docs/ci.md](docs/ci.md)).
 
 ## Documentation
 

@@ -4,8 +4,7 @@ Try it in a VM first (UEFI firmware, 4 GiB RAM or more).
 
 ## 1. Check the CPU
 
-The opt-in packages in `modules/nixos/v3.nix` need x86-64-v3 (Intel Haswell,
-AMD Zen 1 or newer):
+The kernel needs x86-64-v3 (Intel Haswell, AMD Zen 1 or newer):
 
 ```sh
 /lib64/ld-linux-x86-64.so.2 --help | grep supported
@@ -50,6 +49,10 @@ nixos-enter --root /mnt -c 'passwd efrain'
 cp -r /tmp/gnirix /mnt/home/efrain/gnirix
 nixos-enter --root /mnt -c 'chown -R efrain: /home/efrain/gnirix'
 ```
+
+Without a binary cache in `settings.extraCaches`, `nixos-install` builds the
+CachyOS kernel from source. Expect roughly 20 to 60 minutes depending on the
+CPU.
 
 Commit `hardware-configuration.nix` and `settings.nix` from
 `~/gnirix` after the first boot, so that CI and automatic upgrades build the
