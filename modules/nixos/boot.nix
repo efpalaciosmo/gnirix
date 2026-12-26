@@ -1,5 +1,5 @@
 # Secure Boot with your own keys, signed by lanzaboote. Every generation,
-# including the CachyOS kernel, is signed as a unified image. Setup steps are
+# kernel and initrd included, is signed as a unified image. Setup steps are
 # in docs/secure-boot.md.
 { inputs, ... }:
 {
@@ -26,6 +26,11 @@
         # reboot.
         autoEnrollKeys.enable = true;
       };
+
+      # The lanzaboote tool and its UEFI stub as packaged in nixpkgs, so they
+      # come prebuilt from cache.nixos.org instead of being compiled from the
+      # lanzaboote flake (same 1.2.0 release).
+      boot.lanzaboote.package = pkgs.lanzaboote-tool;
 
       environment.systemPackages = [ pkgs.sbctl ];
 

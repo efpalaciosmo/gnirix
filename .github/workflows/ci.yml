@@ -16,12 +16,11 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # The first run builds the CachyOS kernel from source.
-    timeout-minutes: 360
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
 
-      # The runner's default disk is too small for a kernel build.
+      # The runner's default disk is too small for the system closure.
       - uses: wimpysworld/nothing-but-nix@v12
 
       - uses: cachix/install-nix-action@v32

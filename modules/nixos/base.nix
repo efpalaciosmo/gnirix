@@ -32,6 +32,11 @@
       services.tailscale.enable = true;
       services.openssh.enable = false;
 
+      # Skip packages' HTML/info "doc" outputs (man pages stay). They are rarely
+      # read offline, and when one is not in cache.nixos.org it forces a local
+      # docs build (python3's currently fails to build on nixos-unstable).
+      documentation.doc.enable = false;
+
       environment.systemPackages = with pkgs; [
         btop
         curl

@@ -1,5 +1,5 @@
 {
-  description = "NixOS desktop: GNOME and Niri, CachyOS x86-64-v3 kernel, Secure Boot and declarative dotfiles";
+  description = "NixOS desktop: GNOME and Niri, latest kernel, Secure Boot and declarative dotfiles";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -27,10 +27,6 @@
       url = "github:nix-community/lanzaboote/v1.2.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # CachyOS kernel derivations. Built against this flake's nixpkgs (see
-    # modules/nixos/kernel.nix); no third-party binary cache is trusted.
-    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
 
     dotfiles = {
       url = "github:efpalaciosmo/dotfiles/home";
