@@ -29,10 +29,16 @@ nix --experimental-features 'nix-command flakes' run \
 
 ## 3. Hardware configuration
 
+The repository already holds the configuration of the Gigabyte B850M desktop;
+skip this step on that machine. On any other one:
+
 ```sh
 nixos-generate-config --no-filesystems --root /mnt --show-hardware-config \
   > hosts/desktop/hardware-configuration.nix
 ```
+
+A virtual machine is useful to try the installation (set `disk = "/dev/vda"`),
+but its hardware configuration describes virtual hardware: do not commit it.
 
 ## 4. Install
 
@@ -44,7 +50,7 @@ cp -r /tmp/gnirix /mnt/home/efpalaciosmo/Projects/gnirix
 nixos-enter --root /mnt -c 'chown -R efpalaciosmo: /home/efpalaciosmo/Projects'
 ```
 
-Commit `hardware-configuration.nix` and `settings.nix` from
+Commit any change to `hardware-configuration.nix` or `settings.nix` from
 `~/Projects/gnirix` after the first boot, so that CI and automatic upgrades build the
 same machine.
 

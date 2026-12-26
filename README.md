@@ -20,13 +20,13 @@ NixOS configuration for a general-purpose x86_64 desktop:
 Nothing names a version. `flake.lock` records the exact revision of each input
 so that a build is reproducible; it is never edited by hand:
 
-1. Every day CI runs `nix flake update`, builds the system, boots it in a VM
+1. Every Saturday CI runs `nix flake update`, builds the system, boots it in a VM
    and commits the new lock file only if that passes.
-2. Every day at 10:00 (or at the next start) the machine builds this
+2. Every Sunday at 10:00 (or at the next start) the machine builds this
    repository and stages it for the next boot. It never reboots on its own.
-3. Flatpaks of your user update daily.
+3. Flatpaks of your user update weekly.
 
-To update by hand without waiting for CI: `nh os switch --update`.
+To update whenever you want: `make update`.
 `system.stateVersion` is not a pin: it records the release the machine was
 installed with, so that existing data keeps its format.
 
@@ -62,7 +62,7 @@ modules/nixos/tools.nix      gnirix-* commands, Flatpak setup and updates
 modules/nixos/home-manager.nix
 modules/home/dotfiles.nix    dotfile links, Oh My Zsh, dark theme
 files/                       desktop helper scripts and fallback niri config
-.github/workflows/           CI and the daily flake.lock update
+.github/workflows/           CI and the weekly flake.lock update
 ```
 
 Adding a feature means adding a file; nothing needs to be imported by hand.
@@ -95,17 +95,19 @@ Sunshine and qBittorrent (`modules/nixos/firewall.nix`).
 
 ## Daily use
 
-```sh
-nh os switch          # build and switch, showing what changed
-nh os boot            # stage for the next boot
-nh os switch --update # update flake.lock locally, then switch
-snapper -c home list  # snapshots of /home
-nix flake check       # what CI runs
-nix fmt               # format all Nix files
-```
+Run `make` (or `make help`) in this repository:
 
-Rolling back: pick an older generation in the boot menu, or run
-`sudo nixos-rebuild switch --rollback`.
+| Command | What it does |
+| --- | --- |
+| `make switch` | Apply the configuration as it is now |
+| `make update` | Latest versions, Flatpaks included; commits and pushes `flake.lock` |
+| `make rollback` | Return to the previous generation |
+| `make check` | What CI runs |
+| `make hardware` | Regenerate `hardware-configuration.nix` |
+
+`snapper -c home list` shows the snapshots of `/home`.
+
+Older generations are also listed in the boot menu.
 
 Disko partitions only during installation. Changing the layout in
 `modules/nixos/disko.nix` later changes the mount table, not the disk: create

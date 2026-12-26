@@ -55,7 +55,7 @@
       systemd.user.timers.flatpak-update = {
         wantedBy = [ "timers.target" ];
         timerConfig = {
-          OnCalendar = "daily";
+          OnCalendar = "weekly";
           Persistent = true;
           RandomizedDelaySec = "1h";
         };

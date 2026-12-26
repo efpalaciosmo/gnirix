@@ -6,12 +6,12 @@
   `nix flake check`, which checks formatting, builds the complete system
   (including the required-kernel-modules check) and boots
   the desktop in a VM test.
-- **Update flake.lock** (`.github/workflows/update-flake-lock.yml`, daily
+- **Update flake.lock** (`.github/workflows/update-flake-lock.yml`, Saturdays
   06:00 UTC, or by hand from the Actions tab): runs `nix flake update`, then
   the same checks, and commits the new `flake.lock` to `main` only if they
   pass.
 - **The machine** (`system.autoUpgrade` in `modules/nixos/nix.nix`): every
-  day at 10:00 it builds `settings.upgradeFlake` and stages it for the next
+  Sunday at 10:00 it builds `settings.upgradeFlake` and stages it for the next
   boot. It never reboots.
 
 Run "Update flake.lock" once by hand after creating the repository: it
