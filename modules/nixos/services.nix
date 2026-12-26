@@ -1,17 +1,15 @@
-# Power, storage health, audio, containers, Flatpak and VM guest support.
+# Power, storage health, audio, Bluetooth, containers, Flatpak and VM
+# guest support.
 {
   flake.modules.nixos.services = {
     services.fwupd.enable = true;
     services.smartd.enable = true;
-    services.fstrim.enable = true;
+    # Btrfs already discards asynchronously; the weekly batch TRIM is slow.
+    services.fstrim.enable = false;
     services.tuned.enable = true;
     services.power-profiles-daemon.enable = false; # tuned provides the PPD API
-
-    zramSwap = {
-      enable = true;
-      algorithm = "zstd";
-      memoryPercent = 50;
-    };
+    services.blueman.enable = true;
+    services.usbmuxd.enable = true;
 
     services.pulseaudio.enable = false;
     security.rtkit.enable = true;

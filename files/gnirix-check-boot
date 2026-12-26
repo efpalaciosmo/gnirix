@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Compare recent system startups and slow USB enumeration using the local journal."""
+import argparse
+import json
+import re
+import subprocess
+
+
+# systemd's SD_MESSAGE_* IDs distinguish startup from shutdown and unit restarts.
+STARTUP_FINISHED = 'b07a249cd024414a82dd00cd181378ff'
+UNIT_STARTING = '7d4958e842da4a758f6c1cdc7b36dcc5'
+UNIT_STARTED = '39f53479d3a045ac8e11786248231fbf'
+UNITS = ('systemd-cryptsetup@cryptroot.service', 'systemd-nsresourced.service')
+USB = re.compile(r'usb ((?:usb\d+|\d+-\d+(?:\.\d+)*)(?:-port\d+)?): (.*)')
+FOUND = re.compile(r'New USB device found, idVendor=([0-9a-fA-F]{4}), idProduct=([0-9a-fA-F]{4})')
+
+
+def journal(*args):
+    return subprocess.check_output(['journalctl', '--no-pager', '-q', '-o', 'json', *args],
+                                   text=True)
+
+
+def boot_events(boot_id):
+    # Restrict systemd events to PID 1: user managers also report startup completion.
+    data = journal('-b', boot_id, '--output-fields=MESSAGE,MESSAGE_ID,UNIT,INVOCATION_ID',
+                   '_PID=1', f'MESSAGE_ID={STARTUP_FINISHED}', '+',
+                   '_PID=1', *(f'UNIT={unit}' for unit in UNITS), '+',
+                   '_TRANSPORT=kernel', '_KERNEL_SUBSYSTEM=usb')
+    return map(json.loads, data.splitlines())
+
+
+def report(events):
+    starts, durations, ports = {}, {}, {}
+    slow = []
+    for entry in events:
+        now = int(entry['__MONOTONIC_TIMESTAMP'])
+        event = entry.get('MESSAGE_ID')
+        message = entry.get('MESSAGE')
+        if event == STARTUP_FINISHED:
+            lines = [message]
+            for unit in UNITS:
+                elapsed = durations.get(unit)
+                value = 'unavailable' if elapsed is None else f'{elapsed / 1e6:.3f}s'
+                lines.append(f'{unit}: {value}')
+            return lines + slow
+
+        unit = entry.get('UNIT')
+        if unit in UNITS:
+            key = unit, entry.get('INVOCATION_ID')
+            if event == UNIT_STARTING:
+                starts[key] = now
+            elif event == UNIT_STARTED and key in starts:
+                durations[unit] = now - starts.pop(key)
+            continue
+
+        match = USB.match(message) if isinstance(message, str) else None
+        if not match:
+            continue
+        port, detail = match.groups()
+        if detail.startswith('new ') and 'USB device number' in detail:
+            ports[port] = now
+        elif detail.startswith('USB disconnect'):
+            ports.pop(port, None)
+        elif found := FOUND.match(detail):
+            start = ports.pop(port, None)
+            if start is not None and now - start >= 1_000_000:
+                vendor, product = found.groups()
+                slow.append(f'USB {port} ({vendor}:{product}): {(now - start) / 1e6:.3f}s '
+                            f'to identify, at {start / 1e6:.3f}–{now / 1e6:.3f}s')
+        elif 'unable to enumerate USB device' in detail:
+            ports.pop(port, None)
+            slow.append(f'USB {port}: enumeration failed at {now / 1e6:.3f}s')
+
+    # Without the startup boundary, hotplug events could be mistaken for boot delays.
+    return []
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('-n', '--boots', type=int, default=5, help='Recent boots to inspect (default: 5)')
+    args = parser.parse_args()
+    if args.boots < 1:
+        parser.error('--boots must be positive')
+    try:
+        boots = json.loads(journal('--list-boots', '-n', str(args.boots)))
+        complete = 0
+        for boot in reversed(boots):
+            lines = report(boot_events(boot['boot_id']))
+            print(f"Boot {boot['index']}: " + '\n  '.join(lines or ['startup record unavailable']))
+            complete += bool(lines)
+        if not complete:
+            parser.exit(1, 'No complete system startup records. Check journal access and retention.\n')
+        print('USB identification times ≥1s and failures are shown. Intervals can overlap; '
+              'they do not prove a boot delay.')
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError) as error:
+        parser.exit(1, f'Cannot read boot history: {error}\n')
+
+
+if __name__ == '__main__':
+    main()

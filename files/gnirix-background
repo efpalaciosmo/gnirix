@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run a workload with lower scheduling priority, keeping its terminal and exit status.
+set -euo pipefail
+
+if (( $# == 0 )); then
+    echo 'Usage: gnirix-background COMMAND [ARG...]' >&2
+    exit 2
+fi
+
+exec systemd-run --user --scope --slice=background.slice --quiet --collect -- \
+    nice -n 10 ionice -c 2 -n 7 -- "$@"

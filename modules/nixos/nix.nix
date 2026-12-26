@@ -19,21 +19,25 @@
       # old generations.
       programs.nh = {
         enable = true;
-        flake = "/home/${settings.username}/gnirix";
+        flake = "/home/${settings.username}/Projects/gnirix";
         clean = {
           enable = true;
           extraArgs = "--keep-since 30d --keep 10";
         };
       };
 
-      # Weekly upgrade from the repository: stages the new generation for the
-      # next boot (Sunday 10:00, up to 30 min random delay, catches up if the
+      # Let interactive work take precedence over the scheduled upgrade.
+      nix.daemonCPUSchedPolicy = "idle";
+      nix.daemonIOSchedClass = "idle";
+
+      # Daily upgrade from the repository: stages the new generation for the
+      # next boot (10:00, up to 30 min random delay, catches up if the
       # machine was off) and never reboots. flake.lock is only updated by CI.
       system.autoUpgrade = {
         enable = true;
         flake = "${settings.upgradeFlake}#${settings.hostName}";
         operation = "boot";
-        dates = "Sun 10:00";
+        dates = "10:00";
         randomizedDelaySec = "30min";
         persistent = true;
         allowReboot = false;

@@ -6,6 +6,9 @@ and network card option ROMs signed by Microsoft still load.
 
 ## Enable Secure Boot
 
+A firmware with Secure Boot enabled and factory keys (as Fedora uses it) does
+not boot the installer or accept these keys: disable it first, as below.
+
 1. Install with Secure Boot disabled. On first boot a service creates the keys
    and re-signs everything in `/boot`. Check it:
 

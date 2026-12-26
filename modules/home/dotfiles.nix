@@ -1,105 +1,141 @@
-# Dotfiles from the `home` branch of github:efpalaciosmo/dotfiles, linked file
-# by file like GNU Stow does. Files are not copied into this repository; only
-# paths that do not exist on NixOS (/usr/bin, /usr/libexec, /usr/share) are
-# rewritten at build time. `nix flake update dotfiles` pulls new commits.
+# Dotfiles: Home Manager links each path to the git checkout itself
+# (mkOutOfStoreSymlink), so files stay editable, new files inside a linked
+# directory appear at once and nothing is pinned in flake.lock. Directories
+# that applications share with other files are linked file by file.
 {
   flake.modules.homeManager.dotfiles =
     {
+      config,
       lib,
       pkgs,
-      inputs,
       settings,
       ...
     }:
     let
-      src = inputs.dotfiles + "/packages";
+      checkout = "${config.home.homeDirectory}/${settings.dotfiles.directory}";
 
-      # Same Stow packages as the branch's Makefile.
-      stowPackages = [
-        "git"
-        "shell-container"
-        "starship"
-        "vi"
-        "fastfetch"
-        "btop"
-        "claude"
-        "opencode"
-        "ghostty"
-        "niri"
-        "waybar"
-        "mako"
-        "fuzzel"
-        "desktop"
-        "gnome"
-        "luciole"
-      ];
+      packages = {
+        git = [ ".gitconfig" ];
+        shell-container = [
+          ".bashrc"
+          ".profile"
+          ".zshrc"
+          ".local/bin/fedora-terminal"
+        ];
+        starship = [ ".config/starship.toml" ];
+        vi = [
+          ".vimrc"
+          ".vim"
+        ];
+        fastfetch = [ ".config/fastfetch" ];
+        btop = [ ".config/btop" ];
+        claude = [
+          ".claude/CLAUDE.md"
+          ".claude/settings.json"
+          ".claude/statusline.sh"
+          ".claude/hooks"
+        ];
+        opencode = [
+          ".config/opencode/cli.json"
+          ".config/opencode/opencode.json"
+          ".config/opencode/themes"
+        ];
+        ghostty = [
+          ".config/ghostty"
+          ".config/xdg-terminals.list"
+        ];
+        niri = [
+          ".config/niri"
+          ".config/xdg-desktop-portal/niri-portals.conf"
+        ];
+        waybar = [ ".config/waybar" ];
+        mako = [ ".config/mako" ];
+        fuzzel = [ ".config/fuzzel" ];
+        desktop = [
+          ".config/fontconfig/fonts.conf"
+          ".config/gtk-3.0/settings.ini"
+          ".config/gtk-4.0/settings.ini"
+          ".config/swaylock"
+          ".local/share/applications/virt-manager.desktop"
+        ];
+        luciole = [
+          ".config/luciole"
+          ".local/share/luciole/scripts"
+        ];
+      };
 
-      patched = pkgs.runCommand "dotfiles-nixos" { } ''
-        cp -r --no-preserve=ownership ${src} $out
-        chmod -R u+w $out
-        cd $out
-        substituteInPlace niri/.config/niri/autostart.kdl \
-          --replace-fail "/usr/libexec/polkit-mate-authentication-agent-1" \
-                         "${pkgs.mate-polkit}/libexec/polkit-mate-authentication-agent-1"
-        substituteInPlace fuzzel/.config/systemd/user/dotfiles-clipboard-text.service \
-                          fuzzel/.config/systemd/user/dotfiles-clipboard-image.service \
-          --replace-fail "/usr/bin/wl-paste" "${pkgs.wl-clipboard}/bin/wl-paste"
-        substituteInPlace shell-container/.zshrc \
-          --replace-fail "/usr/share/zsh-autosuggestions" "${pkgs.zsh-autosuggestions}/share/zsh-autosuggestions" \
-          --replace-fail "/usr/share/zsh-syntax-highlighting" "${pkgs.zsh-syntax-highlighting}/share/zsh-syntax-highlighting"
-        substituteInPlace shell-container/.bashrc \
-          --replace-fail "/usr/share/bash-completion" "/run/current-system/sw/share/bash-completion"
-        substituteInPlace gnome/.local/bin/dotfiles-gnome \
-          --replace-fail "#!/usr/bin/python3" "#!/usr/bin/env python3"
+      links = lib.concatMapAttrs (
+        package: paths:
+        lib.genAttrs paths (path: {
+          source = config.lib.file.mkOutOfStoreSymlink "${checkout}/packages/${package}/${path}";
+        })
+      ) packages;
+
+      # What ~/.zshrc loads from $HOME, from nixpkgs instead of a git clone.
+      ohMyZsh = pkgs.runCommand "oh-my-zsh-with-plugins" { } ''
+        cp -r --no-preserve=mode ${pkgs.oh-my-zsh}/share/oh-my-zsh $out
+        mkdir -p $out/custom/plugins
+        ln -s ${pkgs.zsh-autosuggestions.src} $out/custom/plugins/zsh-autosuggestions
+        ln -s ${pkgs.zsh-syntax-highlighting.src} $out/custom/plugins/zsh-syntax-highlighting
       '';
 
-      # Lists files from the source tree (no import-from-derivation) and points
-      # each one at the patched copy.
-      filesOf =
-        pkg:
-        let
-          base = src + "/${pkg}";
-        in
-        map (
-          path: builtins.unsafeDiscardStringContext (lib.removePrefix "${toString base}/" (toString path))
-        ) (lib.filesystem.listFilesRecursive base);
-
-      linksFor =
-        pkg:
-        lib.listToAttrs (
-          map (rel: lib.nameValuePair rel { source = "${patched}/${pkg}/${rel}"; }) (filesOf pkg)
-        );
+      # The dotfiles' Waybar/niri autostart starts these units by name.
+      clipboard = type: arguments: {
+        Unit = {
+          Description = "Session-only ${type} clipboard history";
+          PartOf = [ "graphical-session.target" ];
+          After = [ "graphical-session.target" ];
+        };
+        Service = {
+          ExecStart = "${pkgs.wl-clipboard}/bin/wl-paste ${arguments} --watch %h/.config/fuzzel/scripts/clipboard-history store ${type}";
+          Restart = "on-failure";
+          RestartSec = 3;
+        };
+      };
     in
     {
       home.username = settings.username;
       home.homeDirectory = "/home/${settings.username}";
       home.stateVersion = "26.11";
 
-      home.file = lib.mkMerge (map linksFor stowPackages);
+      home.file = links // {
+        ".oh-my-zsh".source = ohMyZsh;
+      };
 
-      # Tools that the shell configuration and scripts call.
-      home.packages = with pkgs; [
-        starship
-        zoxide
-        fzf
-        fd
-        ripgrep
-        bat
-        jq
-        gh
-        fnm
-        uv
-        neovim
-        cliphist
-        wtype
-        grim
-        slurp
-        wl-clipboard
-        libnotify
-        bluez
-        pavucontrol
-      ];
+      dconf.settings = {
+        "org/gnome/desktop/interface" = {
+          color-scheme = "prefer-dark";
+          gtk-theme = "Adwaita";
+          icon-theme = "Adwaita";
+          cursor-theme = "Adwaita";
+          cursor-size = 24;
+          font-name = "Adwaita Sans 12";
+          document-font-name = "Adwaita Sans 12";
+          monospace-font-name = "JetBrainsMono Nerd Font 12";
+          accent-color = "orange";
+        };
+        "org/gnome/desktop/wm/preferences" = {
+          titlebar-font = "Adwaita Sans Bold 12";
+          titlebar-uses-system-font = true;
+        };
+      };
 
-      programs.home-manager.enable = true;
+      systemd.user.services = {
+        dotfiles-clone = {
+          Unit = {
+            Description = "Clone the dotfiles checkout on first login";
+            ConditionPathExists = "!${checkout}";
+          };
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${pkgs.git}/bin/git clone --branch ${settings.dotfiles.branch} ${settings.dotfiles.repository} ${checkout}";
+            Restart = "on-failure";
+            RestartSec = "30s";
+          };
+          Install.WantedBy = [ "default.target" ];
+        };
+        dotfiles-clipboard-text = clipboard "text" "--no-newline --type text";
+        dotfiles-clipboard-image = clipboard "image/png" "--type image/png";
+      };
     };
 }

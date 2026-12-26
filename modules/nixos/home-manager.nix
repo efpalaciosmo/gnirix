@@ -16,5 +16,8 @@ in
         extraSpecialArgs = { inherit inputs settings; };
         users.${settings.username}.imports = builtins.attrValues homeModules;
       };
+
+      # /bin and /usr/bin resolve from PATH, for scripts with Fedora paths.
+      services.envfs.enable = true;
     };
 }

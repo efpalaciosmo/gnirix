@@ -1,5 +1,5 @@
 {
-  description = "NixOS desktop: GNOME and Niri, CachyOS x86-64-v3 kernel, Secure Boot and declarative dotfiles";
+  description = "NixOS desktop: Niri, Noctalia Greeter, Secure Boot, Btrfs snapshots and dotfiles";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -11,6 +11,7 @@
     };
     import-tree.url = "github:vic/import-tree";
 
+    # Dotfile links.
     home-manager = {
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -18,23 +19,14 @@
 
     # Declarative partitioning (GPT, LUKS2, Btrfs subvolumes).
     disko = {
-      url = "github:nix-community/disko/v1.13.0";
+      url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
     # Secure Boot with your own keys.
     lanzaboote = {
-      url = "github:nix-community/lanzaboote/v1.2.0";
+      url = "github:nix-community/lanzaboote";
       inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    # CachyOS kernel derivations. Built against this flake's nixpkgs (see
-    # modules/nixos/kernel.nix); no third-party binary cache is trusted.
-    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
-
-    dotfiles = {
-      url = "github:efpalaciosmo/dotfiles/home";
-      flake = false;
     };
 
     luciole = {

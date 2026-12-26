@@ -2,15 +2,7 @@
 
 Try it in a VM first (UEFI firmware, 4 GiB RAM or more).
 
-## 1. Check the CPU
-
-The kernel needs x86-64-v3 (Intel Haswell, AMD Zen 1 or newer):
-
-```sh
-/lib64/ld-linux-x86-64.so.2 --help | grep supported
-```
-
-## 2. Prepare the repository
+## 1. Prepare the repository
 
 Boot the minimal NixOS ISO with Secure Boot **disabled** in the firmware, then:
 
@@ -22,46 +14,45 @@ cd /tmp/gnirix
 ```
 
 Edit `settings.nix`: `disk` (find it with `ls -l /dev/disk/by-id/`),
-`username`, `hostName`, and `encrypt`.
+`username`, `hostName`, and `encrypt`. On a board other than the one named in
+`hosts/desktop/default.nix`, remove its `boot.kernelParams`.
 
-## 3. Partition with disko
+## 2. Partition with disko
 
 This **erases** the disk in `settings.disk`. It asks for the LUKS passphrase
 when `encrypt = true`.
 
 ```sh
 nix --experimental-features 'nix-command flakes' run \
-  github:nix-community/disko/v1.13.0 -- --mode destroy,format,mount --flake .#gnirix
+  github:nix-community/disko -- --mode destroy,format,mount --flake .#gnirix
 ```
 
-## 4. Hardware configuration
+## 3. Hardware configuration
 
 ```sh
 nixos-generate-config --no-filesystems --root /mnt --show-hardware-config \
   > hosts/desktop/hardware-configuration.nix
 ```
 
-## 5. Install
+## 4. Install
 
 ```sh
 nixos-install --flake .#gnirix --no-root-passwd
-nixos-enter --root /mnt -c 'passwd efrain'
-cp -r /tmp/gnirix /mnt/home/efrain/gnirix
-nixos-enter --root /mnt -c 'chown -R efrain: /home/efrain/gnirix'
+nixos-enter --root /mnt -c 'passwd efpalaciosmo'
+mkdir -p /mnt/home/efpalaciosmo/Projects
+cp -r /tmp/gnirix /mnt/home/efpalaciosmo/Projects/gnirix
+nixos-enter --root /mnt -c 'chown -R efpalaciosmo: /home/efpalaciosmo/Projects'
 ```
 
-Without a binary cache in `settings.extraCaches`, `nixos-install` builds the
-CachyOS kernel from source. Expect roughly 20 to 60 minutes depending on the
-CPU.
-
 Commit `hardware-configuration.nix` and `settings.nix` from
-`~/gnirix` after the first boot, so that CI and automatic upgrades build the
+`~/Projects/gnirix` after the first boot, so that CI and automatic upgrades build the
 same machine.
 
-## 6. First boot
+## 5. First boot
 
-1. Log in and choose GNOME or Niri in GDM.
-2. Enable Secure Boot: [secure-boot.md](secure-boot.md).
-3. Optional: unlock the disk with the TPM2 chip (same document).
-4. Optional: `flatpak remote-add --user --if-not-exists flathub
-   https://dl.flathub.org/repo/flathub.flatpakrepo` and `sudo tailscale up`.
+1. Log in at the Noctalia Greeter.
+2. The first login clones the dotfiles; log out and in once it has finished
+   (`systemctl --user status dotfiles-clone`).
+3. Enable Secure Boot: [secure-boot.md](secure-boot.md).
+4. Optional: unlock the disk with the TPM2 chip (same document).
+5. Optional: `sudo tailscale up`. Flathub is configured automatically.

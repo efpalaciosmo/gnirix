@@ -2,17 +2,33 @@
 
 NixOS configuration for a general-purpose x86_64 desktop:
 
-- **Desktop:** GNOME and Niri, both selectable from GDM.
-- **Kernel:** CachyOS built for x86-64-v3 with the `scx_lavd` sched_ext
-  scheduler, plus a fallback boot entry with the stock NixOS kernel.
-- **Boot:** Secure Boot with your own keys (lanzaboote), LUKS2 full-disk
-  encryption with optional TPM2 unlock, declarative partitioning (disko).
+- **Desktop:** Niri only, greetd with Noctalia Greeter, Luciole.
+- **Kernel:** the newest stock NixOS kernel, prebuilt and with signed modules.
+- **Boot:** Secure Boot with your own keys (lanzaboote) and automatic boot
+  assessment, LUKS2 full-disk encryption with optional TPM2 unlock,
+  declarative partitioning (disko).
+- **Storage:** Btrfs with `/home` snapshots (snapper), monthly scrub and
+  balance.
+- **Development:** in Distrobox; the host has no language runtimes or SDKs
+  (python3 is there because the desktop scripts are written in it).
 - **Dotfiles:** the `home` branch of
-  [efpalaciosmo/dotfiles](https://github.com/efpalaciosmo/dotfiles), linked by
-  Home Manager the way GNU Stow does.
-- **Updates:** CI updates `flake.lock` weekly and commits it only after the
-  full system builds and a VM test passes. The machine upgrades from this
-  repository every Sunday and never reboots on its own.
+  [efpalaciosmo/dotfiles](https://github.com/efpalaciosmo/dotfiles), cloned on
+  first login and linked by Home Manager. Edits apply without rebuilding.
+
+## Versions and updates
+
+Nothing names a version. `flake.lock` records the exact revision of each input
+so that a build is reproducible; it is never edited by hand:
+
+1. Every day CI runs `nix flake update`, builds the system, boots it in a VM
+   and commits the new lock file only if that passes.
+2. Every day at 10:00 (or at the next start) the machine builds this
+   repository and stages it for the next boot. It never reboots on its own.
+3. Flatpaks of your user update daily.
+
+To update by hand without waiting for CI: `nh os switch --update`.
+`system.stateVersion` is not a pin: it records the release the machine was
+installed with, so that existing data keeps its format.
 
 ## Layout
 
@@ -27,38 +43,49 @@ settings.nix                 user, host, disk, caches (edit before installing)
 hosts/desktop/               stateVersion and hardware-configuration.nix
 modules/hosts.nix            nixosConfigurations.<hostName>
 modules/checks.nix           formatter, VM test, full system build
-modules/nixos/boot.nix       Secure Boot (lanzaboote)
-modules/nixos/disko.nix      GPT, ESP, LUKS2, Btrfs subvolumes
-modules/nixos/kernel.nix     CachyOS v3 kernel, scx_lavd, fallback kernel
+modules/nixos/boot.nix       Secure Boot (lanzaboote), boot assessment
+modules/nixos/disko.nix      partitions, Btrfs subvolumes, snapshots, scrub
+modules/nixos/kernel.nix     newest stock kernel
+modules/nixos/anticheat.nix  Easy Anti-Cheat requirements and report
+modules/nixos/security.nix   AppArmor, audit
+modules/nixos/systemd.nix    userborn, resolved, oomd, D-Bus broker
 modules/nixos/hardware.nix   kernel modules, firmware, udev rules
-modules/nixos/v3.nix         opt-in x86-64-v3 builds of single packages
 modules/nixos/nix.nix        Nix settings, nh, automatic upgrades
-modules/nixos/base.nix       user, locale, networking
-modules/nixos/services.nix   power, audio, zram, Podman, Flatpak
-modules/nixos/desktop.nix    GDM, GNOME, Niri
+modules/nixos/base.nix       user, locale, git, networking, host tools
+modules/nixos/services.nix   power, audio, Bluetooth, Podman, Flatpak
+modules/nixos/tuning.nix     zram, BBR, ntsync, console
+modules/nixos/firewall.nix   firewalld zones, SSH over Tailscale
+modules/nixos/virtualization.nix  QEMU/KVM, libvirt, virt-manager
+modules/nixos/desktop.nix    Niri, portals, fonts, media
+modules/nixos/greeter.nix    greetd and Noctalia Greeter
+modules/nixos/tools.nix      gnirix-* commands, Flatpak setup and updates
 modules/nixos/home-manager.nix
-modules/home/dotfiles.nix    dotfiles from the `home` branch
-.github/workflows/           CI and the weekly flake.lock update
+modules/home/dotfiles.nix    dotfile links, Oh My Zsh, dark theme
+files/                       desktop helper scripts and fallback niri config
+.github/workflows/           CI and the daily flake.lock update
 ```
 
 Adding a feature means adding a file; nothing needs to be imported by hand.
 
-## Where binaries come from
+## Security
 
-| What | Source |
-| --- | --- |
-| Everything except the items below | cache.nixos.org (official NixOS Hydra) |
-| CachyOS kernel and its modules | built from source, by this machine or by CI |
-| Packages added to `modules/nixos/v3.nix` | built from nixpkgs sources with `gcc.arch = x86-64-v3` |
-| Fallback kernel | cache.nixos.org |
+NixOS does not ship an SELinux policy, so there is none. AppArmor, Landlock,
+Yama, the BPF LSM, kernel lockdown (integrity) and audit are enabled. AppArmor
+confines far fewer services than Fedora's SELinux policy does.
 
-The CachyOS kernel derivation comes from
-[xddxdd/nix-cachyos-kernel](https://github.com/xddxdd/nix-cachyos-kernel),
-maintained by one person, which tracks CachyOS releases automatically. Its
-author also offers a binary cache, but this configuration does not trust it:
-the kernel is built with this flake's nixpkgs, from the pinned source. To
-avoid building it on the machine, let CI push to your own Cachix cache and
-add it to `settings.extraCaches` ([docs/ci.md](docs/ci.md)).
+## Anti-cheat
+
+`sudo gnirix-check-anticheat` reports the Easy Anti-Cheat Linux v2 checks.
+Everything is configured except **Signed kernel**, which cannot pass: it
+requires a distribution's well-known key and lanzaboote signs with yours.
+Secure Boot, TPM 2.0 and IOMMU must also be enabled in the firmware. Whether
+Fortnite starts has not been tested. Each kernel update relinks the boot image
+to embed the module certificates, which takes a few minutes where it is built.
+
+## Firewall
+
+Incoming ports, on the default network and on Tailscale: Steam, LocalSend,
+Sunshine and qBittorrent (`modules/nixos/firewall.nix`).
 
 ## Documentation
 
@@ -72,6 +99,7 @@ add it to `settings.extraCaches` ([docs/ci.md](docs/ci.md)).
 nh os switch          # build and switch, showing what changed
 nh os boot            # stage for the next boot
 nh os switch --update # update flake.lock locally, then switch
+snapper -c home list  # snapshots of /home
 nix flake check       # what CI runs
 nix fmt               # format all Nix files
 ```
@@ -79,5 +107,6 @@ nix fmt               # format all Nix files
 Rolling back: pick an older generation in the boot menu, or run
 `sudo nixos-rebuild switch --rollback`.
 
-Oh My Zsh is installed by the dotfiles repository itself: run its
-`scripts/install-zsh.sh` once.
+Disko partitions only during installation. Changing the layout in
+`modules/nixos/disko.nix` later changes the mount table, not the disk: create
+the new subvolume by hand before switching.

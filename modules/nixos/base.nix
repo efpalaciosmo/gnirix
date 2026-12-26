@@ -1,4 +1,6 @@
-# User, locale and networking.
+# User, locale, networking and host tools. Language runtimes and SDKs are
+# deliberately absent: development happens in Distrobox. python3 is here
+# because the desktop menus are written in it.
 {
   flake.modules.nixos.base =
     { pkgs, settings, ... }:
@@ -10,7 +12,8 @@
 
       users.users.${settings.username} = {
         isNormalUser = true;
-        description = settings.description;
+        uid = 1000;
+        description = settings.fullName;
         extraGroups = [
           "wheel"
           "networkmanager"
@@ -24,46 +27,84 @@
       };
       programs.zsh.enable = true;
 
+      programs.git = {
+        enable = true;
+        config = {
+          user = {
+            name = settings.fullName;
+            email = settings.email;
+          };
+          init.defaultBranch = "main";
+          credential."https://github.com".helper = "!${pkgs.gh}/bin/gh auth git-credential";
+        };
+      };
+
+      # NixOS adds nano, perl and strace by default.
+      programs.nano.enable = false;
+      environment.defaultPackages = [ ];
+
       networking.networkmanager = {
         enable = true;
         plugins = [ pkgs.networkmanager-openvpn ];
       };
-      networking.firewall.enable = true;
       services.tailscale.enable = true;
-      services.openssh.enable = false;
 
-      # Skip packages' HTML/info "doc" outputs (man pages stay). They are rarely
-      # read offline, and when one is not in cache.nixos.org it forces a local
-      # docs build (python3's currently fails to build on nixos-unstable).
+      # Skip packages' HTML/info "doc" outputs (man pages stay).
       documentation.doc.enable = false;
 
       environment.systemPackages = with pkgs; [
+        # core
+        bat
         btop
         curl
+        delta
         distrobox
+        eza
         fastfetch
-        git
+        gh
         gnumake
         gnutar
         python3
+        rsync
         skopeo
+        starship
         stow
         traceroute
+        tree
         unzip
         vim
         xz
-        pam_u2f
+        zip
+        zsh-completions
+        # files and archives
+        bzip2
+        fd
+        file
+        fzf
+        gzip
+        jq
+        p7zip
+        poppler-utils
+        ripgrep
+        zoxide
+        zstd
+        # hardware diagnostics
+        rocmPackages.amdsmi
         ethtool
+        evtest
         iw
+        libcamera
+        libimobiledevice
+        libinput
+        libva-utils
+        libwacom
         lm_sensors
+        mesa-demos
         nvme-cli
+        nvtop
         pciutils
         usbutils
-        nvtop
-        libva-utils
         vulkan-tools
-        mesa-demos
-        libimobiledevice
       ];
     };
 }

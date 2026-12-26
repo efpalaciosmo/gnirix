@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Report whether this boot meets the Easy Anti-Cheat Linux v2 requirements.
+
+Read-only: changes neither the system nor the firmware. The requirements and the
+well-known signing keys follow Bazzite's `ujust check-anticheat` (Apache-2.0),
+which transcribes Epic's announcement. Passing does not guarantee that a game starts.
+"""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+WELL_KNOWN_KEYS = re.compile(
+    r'Canonical Ltd\. Master Certificate Authority|Fedora Secure Boot CA|Universal Blue|'
+    r'Debian Secure Boot CA|openSUSE Secure Boot CA|SUSE Linux Enterprise Secure Boot CA|'
+    r'Rocky Linux Secure Boot Root CA|Microsoft (Corporation )?UEFI CA|AlmaLinux Secure Boot CA')
+PASSTHROUGH_ARGUMENTS = ('iommu=pt', 'iommu=off', 'iommu.passthrough=1',
+                         'amd_iommu=pt', 'amd_iommu=off', 'intel_iommu=off')
+# Easy Anti-Cheat refuses to launch unless both are literally present, on any CPU vendor.
+REQUIRED_IOMMU_ARGUMENTS = ('iommu.passthrough=0', 'intel_iommu=on')
+TAINT_UNSIGNED_MODULE = 1 << 13
+PASS, FAIL, SKIP = 'PASS', 'FAIL', 'SKIP'
+
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return None
+
+
+def run(*command, **options):
+    return subprocess.run(command, capture_output=True, text=True, errors='replace',
+                          env=dict(os.environ, LC_ALL='C'), **options)
+
+
+def argument_hint(argument):
+    return (f'modules/nixos/anticheat.nix sets {argument}; if the booted generation '
+            'predates that, run: nh os boot, then reboot.')
+
+
+def check_secure_boot():
+    result = run('mokutil', '--sb-state')
+    state = ' '.join((result.stdout + result.stderr).split())
+    if 'SecureBoot enabled' in state and 'validation is disabled' not in state:
+        return PASS, state
+    return FAIL, f'Enable it in the firmware setup (mokutil: {state}). See docs/anticheat.md.'
+
+
+def check_machine_keys():
+    with tempfile.TemporaryDirectory(prefix='gnirix-mok-') as directory:
+        exported = run('mokutil', '--export', cwd=directory)
+        if exported.returncode:
+            return FAIL, 'Could not read the enrolled keys: ' + exported.stderr.strip()
+        unknown = []
+        for certificate in sorted(Path(directory).glob('MOK-*.der')):
+            names = run('openssl', 'x509', '-inform', 'DER', '-in', str(certificate),
+                        '-noout', '-subject', '-issuer')
+            if names.returncode or not WELL_KNOWN_KEYS.search(names.stdout):
+                unknown.append(' '.join(names.stdout.split()) or certificate.name)
+    if unknown:
+        return FAIL, ('Keys that are not well-known (check what they sign before removing any): '
+                      + '; '.join(unknown))
+    return PASS, ''
+
+
+def check_tpm(root):
+    version = read(root / 'sys/class/tpm/tpm0/tpm_version_major')
+    if version == '2':
+        return PASS, ''
+    return FAIL, 'No TPM 2.0 found. Enable fTPM/PTT in the firmware setup.'
+
+
+def check_measured_boot(root):
+    log = root / 'sys/kernel/security/tpm0/binary_bios_measurements'
+    if not log.exists():
+        return FAIL, 'No TPM boot measurements found.'
+    if not os.access(log, os.R_OK):
+        return SKIP, 'Reading the TPM event log requires: sudo gnirix-check-anticheat'
+    result = run('tpm2_eventlog', str(log))
+    if result.returncode:
+        hint = (' Disable the SM3_256 PCR bank in the firmware setup.'
+                if (root / 'sys/class/tpm/tpm0/pcr-sm3_256').exists() else '')
+        return FAIL, 'Could not read the TPM event log: ' + result.stderr.strip() + hint
+    # GRUB measures into PCRs 8 and 9; systemd-boot and systemd-stub into 11 and 12.
+    if re.search(r'^\s*PCRIndex: (8|9|11|12)$', result.stdout, re.MULTILINE):
+        return PASS, ''
+    return FAIL, 'The firmware measured the boot, but the boot manager did not.'
+
+
+def check_kernel_signature(kernel):
+    result = run('sbverify', '--list', str(kernel))
+    if result.returncode:
+        return FAIL, f'Could not read {kernel}: {result.stderr.strip()}'
+    signers = [line.strip() for line in result.stdout.splitlines()
+               if line.strip().lstrip('- ').startswith(('subject:', 'issuer:'))]
+    if not signers:
+        return FAIL, f'{kernel} is not signed.'
+    if not any(WELL_KNOWN_KEYS.search(line) for line in signers):
+        return FAIL, f'{kernel} is not signed by a well-known key.'
+    return PASS, ''
+
+
+def check_modules(root):
+    modules = [line.split()[0] for line in (root / 'proc/modules').read_text().splitlines()]
+    unsigned = [name for name in modules if 'E' in (read(root / 'sys/module' / name / 'taint') or '')]
+    if unsigned:
+        return FAIL, 'Unsigned modules loaded: ' + ' '.join(unsigned)
+    if int((root / 'proc/sys/kernel/tainted').read_text()) & TAINT_UNSIGNED_MODULE:
+        return FAIL, 'An unsigned module was loaded during this boot.'
+    return PASS, f'{len(modules)} loaded modules'
+
+
+def check_iommu(root, arguments):
+    forbidden = [argument for argument in arguments if argument in PASSTHROUGH_ARGUMENTS]
+    if forbidden:
+        return FAIL, 'Remove these kernel arguments: ' + ' '.join(forbidden)
+    missing = [argument for argument in REQUIRED_IOMMU_ARGUMENTS if argument not in arguments]
+    if missing:
+        return FAIL, ' '.join(argument_hint(argument) for argument in missing)
+    if not any((root / 'sys/class/iommu').glob('*')):
+        return FAIL, 'No IOMMU active. Enable AMD-Vi/VT-d in the firmware setup.'
+    return PASS, ''
+
+
+def check_lockdown(root):
+    match = re.search(r'\[(\w+)\]', read(root / 'sys/kernel/security/lockdown') or '')
+    mode = match.group(1) if match else 'unavailable'
+    if mode in ('integrity', 'confidentiality'):
+        return PASS, mode
+    return FAIL, f'Lockdown mode is {mode}. ' + argument_hint('lockdown=integrity')
+
+
+def check_kexec(root):
+    path = root / 'proc/sys/kernel/kexec_load_disabled'
+    # A kernel built without kexec has no such setting.
+    if not path.exists() or read(path) == '1':
+        return PASS, ''
+    return FAIL, argument_hint('sysctl.kernel.kexec_load_disabled=1')
+
+
+def check_bpf_lsm(root):
+    active = read(root / 'sys/kernel/security/lsm') or ''
+    if 'bpf' in active.split(','):
+        return PASS, ''
+    return FAIL, f'The BPF LSM is not active (active: {active or "unreadable"}).'
+
+
+def collect(root=Path('/')):
+    checks = (
+        ('Secure Boot enabled', check_secure_boot),
+        ('Only well-known Machine Owner Keys', check_machine_keys),
+        ('TPM 2.0', lambda: check_tpm(root)),
+        ('Measured boot', lambda: check_measured_boot(root)),
+        ('Signed kernel', lambda: check_kernel_signature(root / 'run/booted-system/kernel')),
+        ('Signed kernel modules', lambda: check_modules(root)),
+        ('IOMMU enabled, passthrough disabled',
+         lambda: check_iommu(root, (root / 'proc/cmdline').read_text().split())),
+        ('Kernel lockdown in integrity mode', lambda: check_lockdown(root)),
+        ('Kexec disabled', lambda: check_kexec(root)),
+        ('BPF LSM active', lambda: check_bpf_lsm(root)),
+    )
+    results = []
+    for name, check in checks:
+        try:
+            status, detail = check()
+        except (OSError, ValueError) as error:
+            status, detail = FAIL, str(error)
+        results.append((status, name, detail))
+    return results
+
+
+def exit_code(results):
+    statuses = {status for status, _, _ in results}
+    return 1 if FAIL in statuses else 2 if SKIP in statuses else 0
+
+
+def main():
+    argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog='Exit status: 0 all passed, 1 something failed, 2 incomplete.').parse_args()
+    # Valve firmware lacks the required Secure Boot support; enabling it can stop the device booting.
+    if read(Path('/sys/class/dmi/id/sys_vendor')) == 'Valve':
+        print('[FAIL] Valve hardware is not supported. Do NOT enable Secure Boot on this device.')
+        return 1
+    results = collect()
+    for status, name, detail in results:
+        print(f'[{status}] {name}' + (f'\n       {detail}' if detail else ''))
+    code = exit_code(results)
+    print({0: '\nAll checks passed. Only launching the game confirms that it runs.',
+           1: '\nSome requirements are not met.',
+           2: '\nIncomplete: some checks were skipped.'}[code])
+    return code
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

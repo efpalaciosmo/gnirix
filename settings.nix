@@ -1,7 +1,8 @@
 # Machine and user settings. Edit before installing.
 {
-  username = "efrain";
-  description = "Efrain";
+  username = "efpalaciosmo";
+  fullName = "Efrain Palacios Mosquera";
+  email = "efpalaciosmo@unal.edu.co";
   hostName = "gnirix";
   timeZone = "America/Bogota";
 
@@ -14,9 +15,15 @@
   # main, so the machine never upgrades to an untested flake.lock.
   upgradeFlake = "github:efpalaciosmo/gnirix";
 
+  # Home Manager links to this checkout, so edits apply without rebuilding.
+  dotfiles = {
+    repository = "https://github.com/efpalaciosmo/dotfiles";
+    branch = "home";
+    directory = "Projects/dotfiles_home"; # relative to the home directory
+  };
+
   # Binary caches trusted in addition to cache.nixos.org, e.g. the Cachix
-  # cache that CI pushes to (see docs/ci.md). Empty: the CachyOS kernel and
-  # any x86-64-v3 packages are built on this machine.
+  # cache that CI pushes to (see docs/ci.md).
   extraCaches = [
     # { url = "https://NAME.cachix.org"; key = "NAME.cachix.org-1:..."; }
   ];

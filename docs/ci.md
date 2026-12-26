@@ -4,14 +4,14 @@
 
 - **CI** (`.github/workflows/ci.yml`, on every push and pull request):
   `nix flake check`, which checks formatting, builds the complete system
-  (CachyOS kernel included, plus the required-kernel-modules check) and boots
+  (including the required-kernel-modules check) and boots
   the desktop in a VM test.
-- **Update flake.lock** (`.github/workflows/update-flake-lock.yml`, Saturdays
+- **Update flake.lock** (`.github/workflows/update-flake-lock.yml`, daily
   06:00 UTC, or by hand from the Actions tab): runs `nix flake update`, then
   the same checks, and commits the new `flake.lock` to `main` only if they
   pass.
 - **The machine** (`system.autoUpgrade` in `modules/nixos/nix.nix`): every
-  Sunday at 10:00 it builds `settings.upgradeFlake` and stages it for the next
+  day at 10:00 it builds `settings.upgradeFlake` and stages it for the next
   boot. It never reboots.
 
 Run "Update flake.lock" once by hand after creating the repository: it
@@ -22,8 +22,8 @@ public, or the machine needs a GitHub token in `nix.settings.access-tokens`.
 
 ## Your own binary cache (optional)
 
-Without a cache, the machine rebuilds the CachyOS kernel itself after each
-kernel update. To download it instead:
+Most paths come from cache.nixos.org. To also download what this flake
+builds itself:
 
 1. Create a cache on [cachix.org](https://www.cachix.org) and an auth token
    for it.

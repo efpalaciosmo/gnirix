@@ -1,11 +1,11 @@
-# Weekly dependency update. The new flake.lock is committed to main only if
-# `nix flake check` passes, so the machine's Sunday upgrade only ever sees a
+# Daily dependency update. The new flake.lock is committed to main only if
+# `nix flake check` passes, so the machine's daily upgrade only ever sees a
 # tested lock file.
 name: Update flake.lock
 
 on:
   schedule:
-    - cron: "0 6 * * 6" # Saturdays 06:00 UTC
+    - cron: "0 6 * * *" # daily 06:00 UTC
   workflow_dispatch:
 
 permissions:

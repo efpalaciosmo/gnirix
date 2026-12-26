@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Hold TuneD's performance profile while a recognized game has Niri focus."""
+import json
+import os
+import re
+import socket
+import sys
+
+
+GAME = re.compile(r'gamescope|steam_app_[0-9]+|org\.gt4revisited\.gt4r')
+PROFILES = 'org.freedesktop.UPower.PowerProfiles'
+UPOWER = 'org.freedesktop.UPower'
+
+
+def game_focus(events):
+    """Track only window IDs, not titles. Emit transitions, not every redraw."""
+    games = set()
+    focused = None
+    overview = active = False
+    for event in events:
+        if 'WindowsChanged' in event:
+            windows = event['WindowsChanged']['windows']
+            games = {w['id'] for w in windows if GAME.fullmatch(w['app_id'] or '')}
+            focused = next((w['id'] for w in windows if w['is_focused']), None)
+        elif 'WindowOpenedOrChanged' in event:
+            window = event['WindowOpenedOrChanged']['window']
+            wid = window['id']
+            if GAME.fullmatch(window['app_id'] or ''):
+                games.add(wid)
+            else:
+                games.discard(wid)
+            if window['is_focused']:
+                focused = wid
+            elif focused == wid:
+                focused = None
+        elif 'WindowFocusChanged' in event:
+            focused = event['WindowFocusChanged']['id']
+        elif 'WindowClosed' in event:
+            games.discard(event['WindowClosed']['id'])
+        elif 'OverviewOpenedOrClosed' in event:
+            overview = event['OverviewOpenedOrClosed']['is_open']
+        else:
+            continue
+        wanted = focused in games and not overview
+        if wanted != active:
+            active = wanted
+            yield active
+
+
+def request_profile():
+    import dbus
+
+    # A private connection owns just this hold. TuneD releases it even if the
+    # compositor exits, the process is killed or the user overrides the profile.
+    bus = None
+    try:
+        bus = dbus.SystemBus(private=True)
+
+        def get(name, key):
+            obj = bus.get_object(name, '/' + name.replace('.', '/'))
+            return obj.Get(name, key, dbus_interface=dbus.PROPERTIES_IFACE)
+
+        if get(UPOWER, 'OnBattery') or get(PROFILES, 'ActiveProfile') != 'balanced':
+            bus.close()
+            return None
+        obj = bus.get_object(PROFILES, '/org/freedesktop/UPower/PowerProfiles')
+        obj.HoldProfile('performance', 'Focused game', 'gnirix-game-profile',
+                        dbus_interface=PROFILES)
+        return bus
+    except dbus.DBusException as error:
+        if bus is not None:
+            bus.close()
+        print(f'Game profile unavailable: {error}', file=sys.stderr)
+        return None
+
+
+def watch(events, acquire=request_profile):
+    hold = None
+    try:
+        for active in game_focus(events):
+            if active:
+                hold = acquire()
+            elif hold is not None:
+                hold.close()
+                hold = None
+    finally:
+        if hold is not None:
+            hold.close()
+
+
+def main():
+    with socket.socket(socket.AF_UNIX) as ipc:
+        ipc.connect(os.environ['NIRI_SOCKET'])
+        ipc.sendall(b'"EventStream"\n')
+        with ipc.makefile('r', encoding='utf-8') as stream:
+            if 'Ok' not in json.loads(stream.readline()):
+                raise RuntimeError('Niri refused the event stream')
+            watch(map(json.loads, stream))
+
+
+if __name__ == '__main__':
+    main()

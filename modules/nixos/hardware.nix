@@ -22,11 +22,12 @@
         "zram"
         "virtio_gpu"
         "virtio_console"
+        "ntsync"
+        "tcp_bbr"
       ];
     in
     {
       # Steam Input and virtual controllers.
-      boot.kernelModules = [ "uinput" ];
       hardware.uinput.enable = true;
 
       # Storage and USB controllers for any machine or VM.
@@ -50,7 +51,7 @@
       hardware.cpu.intel.updateMicrocode = lib.mkDefault true;
 
       # Peripherals: Steam controllers, Logitech receivers, OpenRGB (needs
-      # I2C), gaming mice (libratbag) and U2F security keys.
+      # I2C) and gaming mice (libratbag).
       hardware.steam-hardware.enable = true;
       hardware.i2c.enable = true;
       services.ratbagd.enable = true;
@@ -61,9 +62,9 @@
           install -Dm444 -t $out/lib/udev/rules.d \
             ${pkgs.solaar.src}/rules.d-uinput/42-logitech-unify-permissions.rules
         '')
-        pkgs.openrgb
-        pkgs.libu2f-host
-        pkgs.yubikey-personalization
+        (pkgs.runCommand "openrgb-udev-rules" { } ''
+          install -Dm444 -t $out/lib/udev/rules.d ${pkgs.openrgb}/lib/udev/rules.d/*.rules
+        '')
       ];
 
       hardware.graphics = {

@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Show or temporarily change the focused Niri output's refresh rate at its current resolution."""
+import argparse
+from decimal import Decimal
+import json
+import subprocess
+
+
+def available_rates(output):
+    if not output or output['current_mode'] is None:
+        raise ValueError('No active focused output')
+    current = output['modes'][output['current_mode']]
+    rates = {mode['refresh_rate'] for mode in output['modes']
+             if (mode['width'], mode['height']) == (current['width'], current['height'])}
+    return current, sorted(rates)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('hz', nargs='?', help='Exact refresh rate in Hz, e.g. 160')
+    args = parser.parse_args()
+    try:
+        output = json.loads(subprocess.check_output(['niri', 'msg', '-j', 'focused-output']))
+        current, rates = available_rates(output)
+        resolution = f"{current['width']}x{current['height']}"
+        choices = [str(Decimal(rate) / 1000) for rate in rates]
+        if args.hz is None:
+            print(f"{output['name']} {resolution} at {current['refresh_rate'] / 1000:.3f} Hz")
+            print('Available Hz: ' + ', '.join(choices))
+            return
+        if args.hz not in choices:
+            parser.error('Available Hz at this resolution: ' + ', '.join(choices))
+        subprocess.run(['niri', 'msg', 'output', output['name'], 'mode',
+                        f'{resolution}@{args.hz}'], check=True)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f'Cannot select refresh rate: {error}\n')
+
+
+if __name__ == '__main__':
+    main()
