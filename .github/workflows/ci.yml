@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # The first run builds the CachyOS kernel from source.
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner's default disk is too small for a kernel build.
+      - uses: wimpysworld/nothing-but-nix@v12
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+
+      - name: Enable KVM for the VM test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Optional: set the repository variable CACHIX_CACHE and the secret
+      # CACHIX_AUTH_TOKEN to push every build to your own cache.
+      - uses: cachix/cachix-action@v18
+        if: vars.CACHIX_CACHE != ''
+        with:
+          name: ${{ vars.CACHIX_CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - run: nix flake check -L --show-trace

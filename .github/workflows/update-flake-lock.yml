@@ -1,0 +1,58 @@
+# Weekly dependency update. The new flake.lock is committed to main only if
+# `nix flake check` passes, so the machine's Sunday upgrade only ever sees a
+# tested lock file.
+name: Update flake.lock
+
+on:
+  schedule:
+    - cron: "0 6 * * 6" # Saturdays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-flake-lock
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: wimpysworld/nothing-but-nix@v12
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            system-features = nixos-test benchmark big-parallel kvm
+
+      - name: Enable KVM for the VM test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: cachix/cachix-action@v18
+        if: vars.CACHIX_CACHE != ''
+        with:
+          name: ${{ vars.CACHIX_CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+      - name: Update inputs
+        run: nix flake update
+
+      - name: Check
+        run: nix flake check -L --show-trace
+
+      - name: Commit
+        run: |
+          git diff --quiet flake.lock 2>/dev/null && git ls-files --error-unmatch flake.lock >/dev/null 2>&1 \
+            && { echo "flake.lock unchanged"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add flake.lock
+          git commit -m "flake.lock: update inputs"
+          git push

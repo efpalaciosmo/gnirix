@@ -1,138 +1,83 @@
-# gnirix: Gniri en NixOS
+# gnirix
 
-Equivalente de Gniri en NixOS (GNOME + Niri desde GDM, mismos servicios), con
-kernel CachyOS compilado para x86-64-v3, scx_lavd, Secure Boot con tus propias
-claves, los mismos módulos de kernel que Gniri y tus dotfiles de la rama
-`home` enlazados como hacía Stow. Solo es un borrador: evalúa sin errores
-contra nixos-unstable del 24 de diciembre de 2026, pero no se ha instalado.
+NixOS configuration for a general-purpose x86_64 desktop:
+
+- **Desktop:** GNOME and Niri, both selectable from GDM.
+- **Kernel:** CachyOS built for x86-64-v3 with the `scx_lavd` sched_ext
+  scheduler, plus a fallback boot entry with the stock NixOS kernel.
+- **Boot:** Secure Boot with your own keys (lanzaboote), LUKS2 full-disk
+  encryption with optional TPM2 unlock, declarative partitioning (disko).
+- **Dotfiles:** the `home` branch of
+  [efpalaciosmo/dotfiles](https://github.com/efpalaciosmo/dotfiles), linked by
+  Home Manager the way GNU Stow does.
+- **Updates:** CI updates `flake.lock` weekly and commits it only after the
+  full system builds and a VM test passes. The machine upgrades from this
+  repository every Sunday and never reboots on its own.
+
+## Layout
+
+Every file under `modules/` is a [flake-parts](https://flake.parts) module,
+loaded automatically by [import-tree](https://github.com/vic/import-tree).
+Each one defines a single feature as `flake.modules.nixos.<name>` or
+`flake.modules.homeManager.<name>`; the host imports all of them.
 
 ```
-flake.nix                 entradas y la configuración `gniri`
-user.nix                  usuario, host y zona horaria (rellenar)
-hosts/desktop/            stateVersion y hardware-configuration.nix (MARCADOR)
-modules/boot.nix          Secure Boot con lanzaboote y claves propias
-modules/kernel.nix        CachyOS latest v3, LTS v3 de respaldo, scx_lavd
-modules/hardware.nix      módulos, firmware y reglas udev de Gniri
-modules/v3.nix            overlay v3 selectivo (ejemplo con Octave y FFmpeg)
-modules/system.nix        red, audio, tuned, zram, Tailscale, Podman, Flatpak,
-                          actualización semanal sin reinicio (como Gniri)
-modules/desktop.nix       GDM, GNOME mínimo, Niri, Waybar, Fuzzel, Mako...
-modules/home.nix          home-manager con tus dotfiles de la rama home
+flake.nix                    inputs only
+settings.nix                 user, host, disk, caches (edit before installing)
+hosts/desktop/               stateVersion and hardware-configuration.nix
+modules/hosts.nix            nixosConfigurations.<hostName>
+modules/checks.nix           formatter, VM test, full system build
+modules/nixos/boot.nix       Secure Boot (lanzaboote)
+modules/nixos/disko.nix      GPT, ESP, LUKS2, Btrfs subvolumes
+modules/nixos/kernel.nix     CachyOS v3 kernel, scx_lavd, fallback kernel
+modules/nixos/hardware.nix   kernel modules, firmware, udev rules
+modules/nixos/v3.nix         opt-in x86-64-v3 builds of single packages
+modules/nixos/nix.nix        Nix settings, nh, automatic upgrades
+modules/nixos/base.nix       user, locale, networking
+modules/nixos/services.nix   power, audio, zram, Podman, Flatpak
+modules/nixos/desktop.nix    GDM, GNOME, Niri
+modules/nixos/home-manager.nix
+modules/home/dotfiles.nix    dotfiles from the `home` branch
+.github/workflows/           CI and the weekly flake.lock update
 ```
 
-## Dotfiles
+Adding a feature means adding a file; nothing needs to be imported by hand.
 
-`modules/home.nix` no copia tus archivos: los toma del input `dotfiles`
-(rama `home` de tu repo) y enlaza archivo por archivo los mismos paquetes que
-tu Makefile. Al compilar reescribe solo las rutas de Fedora que no existen en
-NixOS: el agente polkit en `autostart.kdl`, `wl-paste` en los servicios del
-portapapeles, los plugins de zsh, bash-completion y el shebang de
-`dotfiles-gnome`. Tu repo sigue sirviendo igual en Gniri.
+## Where binaries come from
 
-- Traer tus últimos cambios: `nix flake update dotfiles`.
-- Probar sin hacer push: `--override-input dotfiles path:/home/efrain/dotfiles`.
-- Oh My Zsh sigue como hoy: corre una vez `scripts/install-zsh.sh` de tu repo.
+| What | Source |
+| --- | --- |
+| Everything except the items below | cache.nixos.org (official NixOS Hydra) |
+| CachyOS kernel and its modules | built from source, by this machine or by CI |
+| Packages added to `modules/nixos/v3.nix` | built from nixpkgs sources with `gcc.arch = x86-64-v3` |
+| Fallback kernel | cache.nixos.org |
 
-## v3: qué se compila y qué se descarga
+The CachyOS kernel derivation comes from
+[xddxdd/nix-cachyos-kernel](https://github.com/xddxdd/nix-cachyos-kernel),
+maintained by one person, which tracks CachyOS releases automatically. Its
+author also offers a binary cache, but this configuration does not trust it:
+the kernel is built with this flake's nixpkgs, from the pinned source. To
+avoid building it on the machine, let CI push to your own Cachix cache and
+add it to `settings.extraCaches` ([docs/ci.md](docs/ci.md)).
 
-- **Kernel:** se descarga ya compilado en v3 desde la caché de
-  nix-cachyos-kernel (rama `release`, solo avanza cuando el kernel ya está en
-  caché). Requiere CPU x86-64-v3:
-  `/lib64/ld-linux-x86-64.so.2 --help | grep supported`.
-- **Resto del sistema:** viene de cache.nixos.org en x86-64 base.
-- **Paquetes v3 extra:** los que añadas en `modules/v3.nix` se compilan en tu
-  máquina en cada cambio de versión. Úsalo para paquetes hoja con cómputo
-  pesado. No pongas `gcc.arch` en `nixpkgs.hostPlatform`: recompilarías todo.
+## Documentation
 
-## Módulos de kernel
+- [Installation](docs/install.md)
+- [Secure Boot and TPM2 unlock](docs/secure-boot.md)
+- [CI, updates and binary cache](docs/ci.md)
 
-Gniri no instala módulos fuera del árbol del kernel: usa los paquetes completos
-`kernel-modules` y `kernel-modules-extra`, carga `uinput` al arrancar y añade
-reglas udev. `modules/hardware.nix` hace lo mismo sobre el kernel CachyOS:
-
-- **Al arrancar:** `uinput` (Steam Input y mandos virtuales).
-- **En el initrd:** NVMe, SATA, USB, SD y virtio, para arrancar en cualquier
-  equipo o VM.
-- **Firmware:** todo el redistribuible, la base regulatoria Wi-Fi y el
-  microcódigo AMD e Intel.
-- **Reglas udev:** Steam, Logitech (solaar), OpenRGB con I²C, libratbag y
-  llaves U2F.
-- **Chequeo:** igual que `validate-image.sh` de Gniri, la generación no se
-  construye si al kernel le falta `uinput`, `wacom`, `amdgpu`, `zram`,
-  `virtio_gpu` o `virtio_console`. Si un kernel nuevo pierde uno, te quedas
-  en la generación anterior.
-
-Si más adelante necesitas un módulo externo (por ejemplo `v4l2loopback` o
-NVIDIA propietario), va en `boot.extraModulePackages` con
-`config.boot.kernelPackages.<módulo>`, que se compila contra el kernel CachyOS.
-
-## Secure Boot
-
-Gniri arranca con la cadena firmada de Fedora y Microsoft. NixOS no tiene
-kernel firmado por terceros, así que `modules/boot.nix` usa lanzaboote, que
-firma cada generación con claves tuyas. Las claves de Microsoft se inscriben
-también para no romper las Option ROMs de GPU y red.
-
-1. Instala con Secure Boot apagado en el firmware (la primera vez arranca sin
-   firmar).
-2. En el primer arranque se crean tus claves en `/var/lib/sbctl` y se vuelve a
-   firmar `/boot`. Comprueba con `sudo sbctl verify`: los `kernel-*.efi` sin
-   firmar son normales.
-3. Entra al firmware, activa Secure Boot y elige **Reset to Setup Mode** o
-   borra la Platform Key. No uses "Clear All Secure Boot Keys", que borra la
-   lista de revocación (dbx).
-4. Reinicia: systemd-boot inscribe las claves y desde ese arranque Secure Boot
-   queda activo. `sbctl status` debe decir `Secure Boot: ✓ Enabled`.
-
-Guarda una copia de `/var/lib/sbctl` fuera del equipo: sin esas claves, para
-reinstalar hay que volver a poner el firmware en Setup Mode. No lo probé en
-hardware real.
-
-## Instalación (primero en una VM)
-
-1. Arranca la ISO mínima de NixOS. Crea una partición EFI de 1 GB con etiqueta
-   `BOOT` y una btrfs con etiqueta `nixos`, y móntalas en `/mnt` y `/mnt/boot`.
-2. `nixos-generate-config --root /mnt` y copia el
-   `hardware-configuration.nix` generado sobre `hosts/desktop/`.
-3. Edita `user.nix`.
-4. Instala con la caché del kernel activa desde el principio:
-
-   ```sh
-   sudo nixos-install --flake .#gniri \
-     --option extra-substituters https://cache.lantian.pub/lantian \
-     --option extra-trusted-public-keys lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ=
-   ```
-
-5. Al arrancar, `passwd efrain` desde root si no pusiste contraseña, y copia
-   este repo a `~/nixos` con `git clone https://github.com/efpalaciosmo/gnirix ~/nixos`
-   (lo usa la actualización automática).
-6. Cambios: `sudo nixos-rebuild switch --flake ~/nixos#gniri`. Volver atrás:
-   elegir otra generación en el menú, o `nixos-rebuild switch --rollback`.
-
-## Qué cambia frente a Gniri
-
-- **Secure Boot:** con tus claves (lanzaboote) en vez de las de Fedora.
-- **SELinux:** NixOS no lo tiene.
-- **Firewall:** el de NixOS (nftables) en vez de firewalld.
-- **Flathub:** sin el servicio de Gniri; `flatpak remote-add --user flathub
-  https://dl.flathub.org/repo/flathub.flatpakrepo` una vez.
-- **Sin registro, CI ni ISO:** el `flake.lock` fija todo y cada generación
-  queda en el menú de arranque.
-
-No pude comprobar desde aquí que la caché de nix-cachyos-kernel tenga este
-kernel (el host no estaba permitido en mi red); su documentación dice que la
-rama `release` solo apunta a kernels ya compilados.
-
-## Subir este repo a GitHub
-
-Desde esta carpeta, con `gh` iniciado en tu cuenta:
+## Daily use
 
 ```sh
-git init -b main
-git add -A
-git commit -m "gnirix: Gniri en NixOS"
-gh repo create gnirix --private --source . --push
+nh os switch          # build and switch, showing what changed
+nh os boot            # stage for the next boot
+nh os switch --update # update flake.lock locally, then switch
+nix flake check       # what CI runs
+nix fmt               # format all Nix files
 ```
 
-El primer `nix flake lock` (o el primer `nixos-rebuild`) crea `flake.lock`;
-haz commit de él para fijar las versiones.
+Rolling back: pick an older generation in the boot menu, or run
+`sudo nixos-rebuild switch --rollback`.
+
+Oh My Zsh is installed by the dotfiles repository itself: run its
+`scripts/install-zsh.sh` once.

@@ -2,7 +2,7 @@
 {
   imports = [ ./hardware-configuration.nix ];
 
-  # Primera versión de NixOS con la que se instala esta máquina. No la subas
-  # al actualizar.
+  # NixOS release this machine was first installed with. Do not change it
+  # when upgrading.
   system.stateVersion = "26.11";
 }
